@@ -37,7 +37,11 @@ struct SearchView: View {
             .searchable(text: $query, prompt: "ابحث عن أغنية أو فنان")
             .onSubmit(of: .search) { library.addSearch(query) }
             .task {
-                if trending.isEmpty { trending = (try? await AudiusAPI.trending()) ?? [] }
+                if trending.isEmpty {
+                    trending = (try? await JamendoAPI.trending())
+                        ?? (try? await AudiusAPI.trending())
+                        ?? []
+                }
             }
             .task(id: query) {
                 let q = query.trimmingCharacters(in: .whitespaces)
@@ -46,10 +50,12 @@ struct SearchView: View {
                 if Task.isCancelled { return }
                 loading = true
                 do {
-                    let r = try await AudiusAPI.search(q)
+                    let r = try await MusicSearch.search(q)
                     if !Task.isCancelled { results = r; errorText = nil }
                 } catch {
-                    if !Task.isCancelled { errorText = "تعذر البحث، تحقق من الاتصال" }
+                    if !Task.isCancelled {
+                        errorText = "تعذر البحث: \(error.localizedDescription)"
+                    }
                 }
                 loading = false
             }
