@@ -37,12 +37,14 @@ struct SearchView: View {
             .searchable(text: $query, prompt: "ابحث عن أغنية أو فنان")
             .onSubmit(of: .search) { library.addSearch(query) }
             .task {
-                if trending.isEmpty {
-                    trending = (try? await JamendoAPI.trending())
-                        ?? (try? await AudiusAPI.trending())
-                        ?? []
+                guard trending.isEmpty else { return }
+                if let t = try? await JamendoAPI.trending(), !t.isEmpty {
+                    trending = t
+                } else if let t = try? await AudiusAPI.trending() {
+                    trending = t
                 }
             }
+
             .task(id: query) {
                 let q = query.trimmingCharacters(in: .whitespaces)
                 guard !q.isEmpty else { results = []; errorText = nil; return }
