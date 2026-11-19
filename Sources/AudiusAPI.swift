@@ -1,8 +1,8 @@
 import Foundation
 
-/// مصدر قانوني ومجاني للموسيقى: Audius (https://audius.org)
+/// Audius: موسيقى مستقلة مجانية. نجرّب أكثر من خادم تلقائياً.
 enum AudiusAPI {
-    static let base = "https://api.audius.co/v1"
+    static let hosts = ["https://discoveryprovider.audius.co", "https://api.audius.co"]
     static let app = "ICERFMusic"
 
     struct Resp: Decodable { let data: [Item] }
@@ -19,22 +19,33 @@ enum AudiusAPI {
         }
     }
 
-    private static func convert(_ items: [Item]) -> [Track] {
-        items.map {
-            Track(id: $0.id,
-                  title: $0.title,
-                  artist: $0.user.name,
-                  artworkURL: $0.artwork?.large,
-                  duration: $0.duration ?? 0,
-                  streamURL: "\(base)/tracks/\($0.id)/stream?app_name=\(app)")
-        }
-    }
-
     private static func fetch(_ path: String, _ query: [URLQueryItem]) async throws -> [Track] {
-        var c = URLComponents(string: base + path)!
-        c.queryItems = query + [URLQueryItem(name: "app_name", value: app)]
-        let (data, _) = try await URLSession.shared.data(from: c.url!)
-        return convert(try JSONDecoder().decode(Resp.self, from: data).data)
+        var lastError: Error = URLError(.badServerResponse)
+        for host in hosts {
+            do {
+                var c = URLComponents(string: host + "/v1" + path)!
+                c.queryItems = query + [URLQueryItem(name: "app_name", value: app)]
+                var req = URLRequest(url: c.url!)
+                req.timeoutInterval = 15
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                if let h = resp as? HTTPURLResponse, h.statusCode != 200 {
+                    throw NSError(domain: "Audius", code: h.statusCode,
+                                  userInfo: [NSLocalizedDescriptionKey: "Audius HTTP \(h.statusCode)"])
+                }
+                let items = try JSONDecoder().decode(Resp.self, from: data).data
+                return items.map {
+                    Track(id: $0.id,
+                          title: $0.title,
+                          artist: $0.user.name,
+                          artworkURL: $0.artwork?.large,
+                          duration: $0.duration ?? 0,
+                          streamURL: "\(host)/v1/tracks/\($0.id)/stream?app_name=\(app)")
+                }
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
     }
 
     static func search(_ q: String) async throws -> [Track] {
